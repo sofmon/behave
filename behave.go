@@ -5,6 +5,7 @@ package behave
 import (
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // Action to be performed, usually starts with
@@ -26,7 +27,9 @@ const (
 )
 
 var (
-	prefix = ""
+	// prefixMu guards prefix, as Do may be called from several goroutines.
+	prefixMu sync.Mutex
+	prefix   = ""
 )
 
 // Do set of actions and indicate success
@@ -68,15 +71,26 @@ func Do(acts ...Action) (ok bool) {
 }
 
 func increasePrefix() {
+	prefixMu.Lock()
+	defer prefixMu.Unlock()
 	prefix += prefixSeparator
 }
 
 func decreasePrefix() {
-	prefix = prefix[:len(prefix)-len(prefixSeparator)]
+	prefixMu.Lock()
+	defer prefixMu.Unlock()
+	// Do calls this inside its recover, so a panic here would fail the step.
+	if len(prefix) >= len(prefixSeparator) {
+		prefix = prefix[:len(prefix)-len(prefixSeparator)]
+	}
 }
 
 func prefixLogf(msg string, args ...any) {
+	prefixMu.Lock()
+	p := prefix
+	prefixMu.Unlock()
+
 	msg = fmt.Sprintf(msg, args...)
-	msg = "\n" + prefix + strings.Replace(msg, "\n", "\n"+prefix, -1)
+	msg = "\n" + p + strings.Replace(msg, "\n", "\n"+p, -1)
 	fmt.Println(msg)
 }
